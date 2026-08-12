@@ -1,14 +1,6 @@
 # Agent Guardrails
 
-A working template for letting an LLM agent act toward real customers under
-**earned, per-capability autonomy**: the agent starts by drafting everything for
-a human, and each individual thing it can do goes live only after that specific
-thing has been checked in production and recorded as correct.
-
-The pattern was extracted from a production agent that handles live customer
-messages for a small service business. This repo is a clean, generic
-reimplementation of its guardrails. It carries none of that system's prompts,
-message wording, customer data, business identity, or history.
+A template for letting an LLM agent talk to real customers without handing it everything at once. The agent starts by drafting every reply for a human. Each thing it can do goes live separately, after that specific thing has been reviewed in production and recorded as correct.
 
 Run it:
 
@@ -17,154 +9,104 @@ python demo.py --auto                        # four messages, four outcomes
 python -m unittest discover -s tests -v      # the guardrail tests
 ```
 
----
+## Background
 
-## The problem with an on/off switch
+This comes from a production agent that answers customer messages for a small hospitality business. A customer writes in, the agent proposes a reply, and depending on the capability it either sends or waits for approval.
 
-Most agent deployments have one autonomy setting. Either a human reads every
-message before it goes out, or the agent is live and sends on its own.
+That system started with everything in draft mode, and capabilities went live one at a time as review evidence built up. The rules in this repo are the ones that survived real use. The exact-match rule on fixed wording exists because a live capability once sent a message early, with wording the model had "improved". The rule that demotion wipes a capability's review history exists because after that incident, the old history was the part we could no longer trust.
 
-Both settings are wrong in customer-facing work.
+This repo is a clean reimplementation of those guardrails. It contains no prompts, message wording, customer data, or business identity from the original system.
 
-Reviewing everything means the agent saves nobody any time, so it gets
-switched off or, worse, waved through. Turning the agent fully live arms every
-send path it has at the same moment, including the paths nobody has watched
-yet. Confidence built by watching the agent acknowledge fifty routine messages
-correctly is then spent on a refund conversation the agent has never handled.
-The evidence supports one behaviour and gets applied to all of them.
+## Why not one on/off switch
 
-The failure is in the granularity of the switch, not in the agent.
+Most agent deployments have a single autonomy setting: either a human reviews every message, or the agent sends on its own.
 
-## The model
+Neither holds up in customer-facing use. Full review means the agent saves nobody any time, so the reviewing gets sloppy or the agent gets switched off. Going fully live arms every send path at once, including the ones nobody has watched yet. You watch the agent handle fifty routine acknowledgments correctly and that confidence quietly extends to a refund conversation it has never had.
 
-**Autonomy is a property of a capability, not of the agent.**
+So the switch here is smaller: autonomy belongs to a capability, not to the whole agent.
 
-Every distinct thing the agent can do is registered by name, and every one of
-them carries its own state, its own evidence record, and its own promotion
-decision. Turning one live says nothing about any other. There is deliberately
-no function anywhere in this repo that promotes more than one capability at a
-time.
+## How it works
 
-Seven parts, all of them in the code:
+Every message the agent wants to send takes this path:
 
-### 1. A capability registry
+```mermaid
+flowchart TD
+    A[Customer message] --> C[Agent proposes a reply,
+    naming a capability]
+    C --> D{Guards}
+    D -- "capability is live and the text
+    exactly matches a registered phrase" --> E[Sent by the agent]
+    D -- "anything else: unknown capability,
+    draft state, AI-composed text,
+    altered wording, platform failure" --> F[Draft shown to a human]
+    F -- approve or edit --> G[Sent by the human]
+    F -- decline or no answer --> H[Stays unsent]
+```
 
-Every action the agent can take is a named entry with a state, a content class,
-and a list of the evidence behind its current state. An action the agent
-invents at runtime is not in the registry, and anything not in the registry is
-refused. See `guardrails/registry.py` and `config/capabilities.json`.
+Every box on that chart writes an audit line, and the send paths write it before the message leaves.
 
-### 2. Two states, per capability
+Every distinct thing the agent can do is registered by name in `config/capabilities.json`. Each capability has its own state, its own review record, and its own promotion decision. Nothing in this repo promotes more than one capability at a time, on purpose.
 
-`draft` means the agent proposes and a human decides. `live` means this one
-capability sends without waiting. Nothing else is a state, and the promotion
-from one to the other happens for one capability at a time.
+### States
 
-### 3. Two content classes
+A capability is either `draft` (the agent proposes, a human decides) or `live` (this one capability sends without waiting). There is no third state.
 
-**Fixed wording** capabilities may only send text that a human wrote and
-registered in advance. The model's job is to pick which registered phrase fits.
-At the send boundary the outgoing text is compared to the registered set by
-exact string match, so a phrase the model tightened up, punctuated differently,
-or extended with a friendly closing does not match and does not go out. This is
-what makes "the model cannot change our wording" a fact about the system rather
-than an instruction the model is asked to follow.
+### Content classes
 
-**AI composed** capabilities produce text written fresh each time. These are
-never promotable, whatever their evidence record shows, because sampling
-yesterday's output tells you nothing about the sentence the model is about to
-write. A human reads every one of them before a customer does.
+Fixed-wording capabilities can only send text a human wrote and registered in advance. The model picks which registered phrase fits, and at the send boundary the outgoing text is compared to the registered set by exact string match. A phrase the model tightened up, punctuated differently, or extended with a friendly closing does not match, so it does not go out. "The model cannot change our wording" is enforced by the comparison, rather than being an instruction we hope the model follows.
 
-That split is what makes autonomy safe to grant at all. The capabilities that
-can go live are the ones where the only thing being delegated is judgment about
-*which* pre-approved reply fits, and the words themselves were approved by a
-person days earlier.
+AI-composed capabilities produce fresh text every time. They can never be promoted, no matter how good their review record looks, because checking yesterday's output tells you nothing about the sentence the model is about to write. A human reads every one before a customer does.
 
-### 4. A human approval channel
+This split is what makes autonomy safe to grant. The capabilities that can go live are the ones where the model is only choosing which pre-approved reply fits.
 
-A drafted message goes to a human with the reason it was held, the customer's
-message, and the proposed reply. The human approves, edits, or declines, and
-the answer is bound to that specific draft. In this repo that channel is a
-console prompt; in the system this came from it was a chat app. The transport
-does not matter. What matters is that the loop closes against an identified
-draft, so an approval can be attributed afterwards.
+### Approval
 
-Silence is never consent. A draft with no answer stays unsent, and the code
-that implements the approval channel returns a rejection when it runs out of
-reviewer answers.
+A held draft goes to a human with the reason it was held, the customer's message, and the proposed reply. The human approves, edits, or declines, and the answer is tied to that specific draft. Here the channel is a console prompt; in the original system it was a chat app. The transport doesn't matter much. What matters is that the approval is bound to an identified draft so it can be attributed later.
 
-### 5. Promotion requires recorded evidence
+A draft with no answer stays unsent. When the approval channel runs out of reviewer answers, it returns a rejection.
 
-Promotion is a gate with terms, not a judgment call in the moment:
+### Promotion
 
-- a fixed number of drafts of that capability, reviewed by a human and recorded
-  as correct, before it is eligible;
-- a limit on how many capabilities may sit live-but-not-yet-validated at once,
-  so the number of things being watched stays small enough that they are
-  genuinely being watched;
-- content class `ai_composed` blocks promotion outright.
+Promotion has fixed terms: a set number of drafts reviewed and recorded as correct, room under the cap on how many capabilities can be live but not yet validated, and a content class that allows it at all. The cap keeps the number of things being watched small enough to actually watch.
 
-Demotion has no terms at all. It is one call with a reason string, and it takes
-effect immediately. Promotion resets to zero, so a capability coming back after
-an incident earns its autonomy again from the beginning rather than inheriting
-credit from before the incident. Making the way back cheaper than the way
-forward is the point.
+Demotion has no terms. It is one call with a reason string, it takes effect immediately, and it resets the review count to zero. A capability coming back after an incident starts over instead of inheriting credit from before the incident. Going back down is deliberately much cheaper than going up, so nobody has to argue for pulling a capability while a live problem is running.
 
-### 6. Validation windows
+### Validation windows
 
-A capability that just went live is live but not yet validated. It stays in
-that window until a real send has been reviewed against the real customer
-thread. Two rules apply during the window: the count of open windows is capped,
-which throttles how fast the whole system can be promoted, and the window is
-closed by a human recording what they checked, not by time passing.
+A capability that just went live stays "unvalidated" until a human reviews a real send against the real customer thread and records what they checked. The window is closed by that review, never by time passing.
 
-### 7. Incident handling
+### Incidents
 
-When a live capability does something the spec did not describe, the response
-is a demotion and a written record: what happened against what was specified,
-the mechanism, the class of bug, and what the options are. The template is in
-`docs/incident-report-template.md`.
+When a live capability does something the spec didn't describe, it gets demoted and written up: what was specified, what happened, the mechanism, and the class of bug. The template is in `docs/incident-report-template.md`.
 
-The class line does the long-term work. Naming a failure as, say, a
-fail-silent path or a missing exactness check turns one closed ticket into a
-question you can ask of every other capability: where else could this same
-class bite? That is how a set of one-off fixes becomes a system that gets
-harder to break.
+The class line is the useful part long term. Naming a failure as a fail-silent path, or a missing exactness check, gives you a question to ask of every other capability: where else could this bite?
 
-## The audit trail
+## Audit trail
 
-Every decision writes one line before anything leaves: what was proposed, which
-capability, what state that capability was in at the time, whether it was sent,
-drafted, approved, declined, or skipped, why, and who the actor was. Sends by
-the agent are attributed to the agent. Sends after approval are attributed to
-the human who approved them.
+Every decision writes one line before anything leaves: what was proposed, which capability, what state it was in, what happened, why, and who the actor was. Sends by the agent are attributed to the agent. Sends after approval are attributed to the human who approved them.
 
-The tests assert that the outbox and the audit trail cannot diverge. An action
-nobody can attribute afterwards is the same problem as an action nobody
-authorised.
+The tests assert that the outbox and the audit log cannot diverge.
 
-## The tests are the deliverable
+## Tests
 
-`tests/test_guardrails.py` is the part to read first if you read code. Each
-test encodes a class of failure that a customer-facing agent can actually
-produce:
+`tests/test_guardrails.py` is the part to read first if you read code. Each test pins down a failure that customer-facing agents actually produce:
 
 | The guarantee | What it prevents |
 | --- | --- |
-| An unpromoted capability can never send | Confidence earned on one behaviour spending itself on another |
+| An unpromoted capability can never send | Confidence earned on one behaviour being spent on another |
 | An unknown capability fails closed | An action the model invented reaching a customer |
 | Promoting one capability arms only that one | A single switch quietly going live everywhere |
-| Fixed wording cannot be altered, at all | Approved copy drifting one small edit at a time |
+| Fixed wording cannot be altered | Approved copy drifting one small edit at a time |
 | Composed prose never sends unattended | Unreviewed text reaching a customer |
 | A dry-run marker can never reach a customer | Test scaffolding leaking into production output |
-| Delivery failure falls back to a human | A reply being lost silently when the platform errors |
-| No reviewer answer is not consent | An unattended queue resolving itself as approval |
+| Delivery failure falls back to a human | A reply getting lost when the platform errors |
+| No reviewer answer is not consent | An unattended queue approving itself |
 | One inbound message gets one reply | Duplicate replies when two intake paths see the same message |
-| Promotion refuses without recorded evidence | Autonomy granted on a good feeling |
+| Promotion refuses without recorded evidence | Going live with no review history |
 | The validation window is capped | More unvalidated behaviour in flight than anyone can watch |
-| Demotion is one call and resets the ladder | A slow or negotiated retreat during an incident |
+| Demotion is one call and resets the ladder | A slow retreat during an incident |
 
-## Reading the code
+## Project layout
 
 | File | What it holds |
 | --- | --- |
@@ -182,9 +124,6 @@ Python 3.9 or newer. No dependencies, no credentials, no network calls.
 
 ## Adapting it
 
-Replace `MockMessagingAdapter` with your platform, replace `ConsoleApproval`
-with wherever your reviewers already are, and put the registry's state
-somewhere that survives a restart. Keep three things intact, because they are
-what the guarantees rest on: one chokepoint that every outbound message passes
-through, guards that fail closed, and an audit line written before the send
-rather than after it.
+This is a pattern with a small reference implementation, meant to be read and adapted rather than installed. It isn't a framework and it doesn't call any model. Bring your own agent and route its proposals through the dispatcher.
+
+To adapt it: replace `MockMessagingAdapter` with your platform, replace `ConsoleApproval` with wherever your reviewers already are, and put the registry's state somewhere that survives a restart. Keep three things intact, because the guarantees rest on them: one chokepoint every outbound message passes through, guards that fail closed, and an audit line written before the send.
