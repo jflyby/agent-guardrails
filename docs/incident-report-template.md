@@ -34,7 +34,7 @@ path, missing exactness check, race between two intake paths, stale state read,
 guard registered for one capability but not the sibling it was copied from.
 This line is what makes the fix transferable instead of local.
 
-**Blast radius:** who saw the output, how many times, and over what period.
+**Exposure:** who saw the output, how many times, and over what period.
 Say how you established the count.
 
 **Immediate action taken:** normally a demotion, with the timestamp. State
@@ -58,5 +58,5 @@ carry over.
 
 A severity label sets an expectation about response before anyone has read the
 mechanism, and in practice it gets negotiated rather than measured. The
-blast-radius line carries the same information as a fact, and the class line
+exposure line carries the same information as a fact, and the class line
 carries the part that is still useful in six months.
