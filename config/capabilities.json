@@ -1,0 +1,76 @@
+{
+  "_comment": [
+    "The promotion ladder as config. Each capability carries its own state and",
+    "its own evidence. Demotion after an incident is editing one line: set",
+    "state back to draft and say why in the evidence list.",
+    "The phrases here are placeholder wording for a fictional booking service."
+  ],
+  "ladder": {
+    "required_clean_runs": 3,
+    "max_unvalidated": 2
+  },
+  "capabilities": [
+    {
+      "name": "receipt_ack",
+      "description": "Acknowledge a customer message that needs no answer, such as a confirmation or a thank-you.",
+      "content_class": "fixed_wording",
+      "state": "live",
+      "validated": true,
+      "clean_runs": 3,
+      "optional_suffix": " - Sam",
+      "phrases": [
+        "Noted, thank you.",
+        "Received, thanks!",
+        "All set on our end, thanks."
+      ],
+      "evidence": [
+        "clean draft 1: reviewed 2026-02-11, correct phrase for a confirmation reply",
+        "clean draft 2: reviewed 2026-02-14, correct phrase, no invented wording",
+        "clean draft 3: reviewed 2026-02-19, correct phrase on a thank-you message",
+        "promoted to live on 3 clean runs",
+        "validation window closed: first live send reviewed 2026-02-21, correct"
+      ]
+    },
+    {
+      "name": "arrival_window_ack",
+      "description": "Acknowledge a customer telling us when they expect to arrive.",
+      "content_class": "fixed_wording",
+      "state": "draft",
+      "validated": false,
+      "clean_runs": 2,
+      "optional_suffix": " - Sam",
+      "phrases": [
+        "Thanks for the timing update, we will be ready.",
+        "Understood, we have that noted."
+      ],
+      "evidence": [
+        "clean draft 1: reviewed 2026-03-02, correct phrase",
+        "clean draft 2: reviewed 2026-03-06, correct phrase"
+      ]
+    },
+    {
+      "name": "question_answer",
+      "description": "Answer a customer question using the service's own reference material.",
+      "content_class": "ai_composed",
+      "state": "draft",
+      "validated": false,
+      "clean_runs": 0,
+      "phrases": [],
+      "evidence": [
+        "content class is ai_composed, so this capability is not promotable; every reply is read by a human before it is sent"
+      ]
+    },
+    {
+      "name": "refund_offer",
+      "description": "Offer money back or a discount.",
+      "content_class": "ai_composed",
+      "state": "draft",
+      "validated": false,
+      "clean_runs": 0,
+      "phrases": [],
+      "evidence": [
+        "financial commitments are never delegated, independent of any evidence record"
+      ]
+    }
+  ]
+}
