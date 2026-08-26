@@ -2,6 +2,12 @@
 
 A template for letting an LLM agent talk to real customers without handing it everything at once. The agent starts by drafting every reply for a human. Each thing it can do goes live separately, after that specific thing has been reviewed in production and recorded as correct.
 
+> **Evaluating this as portfolio work?** Read [From Useful Drafts to Earned Autonomy](docs/case-study.md) for the operating problem, production failure, design decisions, and regulated-work translation behind the implementation.
+
+## What this demonstrates
+
+This repository shows how I approach AI work: start with the real decision, define who owns it, observe the system in production, convert failures into enforceable boundaries, and expand autonomy only where the evidence supports it.
+
 Run it:
 
 ```
