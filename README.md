@@ -31,25 +31,20 @@ Neither holds up in customer-facing use. Full review means the agent saves nobod
 
 So the switch here is smaller: autonomy belongs to a capability, not to the whole agent.
 
-## How it works
+## How each reply is handled
 
-Every message the agent wants to send takes this path:
+Drafts stay inside the controlled workflow until they are either pre-approved for agent sending or reviewed by a human. The workflow separates the external input, the controlled internal decisions, and the external outcome.
 
-```mermaid
-flowchart TD
-    A[Customer message] --> C[Agent proposes a reply,
-    naming a capability]
-    C --> D{Guards}
-    D -- "capability is live and the text
-    exactly matches a registered phrase" --> E[Sent by the agent]
-    D -- "anything else: unknown capability,
-    draft state, AI-composed text,
-    altered wording, platform failure" --> F[Draft shown to a human]
-    F -- approve or edit --> G[Sent by the human]
-    F -- decline or no answer --> H[Stays unsent]
-```
+![Agent Guardrails message decision path](docs/message-decision-path.svg)
 
-Every box on that chart writes an audit line, and the send paths write it before the message leaves.
+| Check | Requirement for agent send |
+| --- | --- |
+| Capability | Registered |
+| State | Live |
+| Content | Fixed wording |
+| Text | Exact registered match |
+
+Every decision is recorded before an external action occurs.
 
 Every distinct thing the agent can do is registered by name in `config/capabilities.json`. Each capability has its own state, its own review record, and its own promotion decision. Nothing in this repo promotes more than one capability at a time, on purpose.
 
