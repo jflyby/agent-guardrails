@@ -1,9 +1,9 @@
-"""Audit log: one JSONL line per decision, written before anything leaves.
+"""Audit log: authorization before delivery, outcome after delivery.
 
-Every outbound message, every block, and every human approval lands here. The
-test suite asserts that no message can reach the adapter without a matching
-line, because an action nobody can attribute afterwards is the same problem as
-an action nobody authorised.
+Every outbound attempt has an authorization or approval record before it
+reaches the adapter, followed by its confirmed outcome. Blocks and human review
+decisions land here too. An action nobody can attribute afterwards is the same
+problem as an action nobody authorized.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import List, Optional
 
 @dataclass
 class AuditRecord:
-    event: str  # sent | drafted | approved | rejected | blocked | skipped
+    event: str  # send_authorized | approved | sent | send_failed | drafted | rejected | skipped
     capability: str
     state: str  # the capability's autonomy state at decision time
     content_class: str

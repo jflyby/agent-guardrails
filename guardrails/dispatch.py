@@ -20,6 +20,9 @@ from .registry import Registry
 
 SENT = "sent"
 SENT_AFTER_APPROVAL = "sent_after_approval"
+SEND_AUTHORIZED = "send_authorized"
+APPROVED = "approved"
+SEND_FAILED = "send_failed"
 REJECTED = "rejected"
 SKIPPED = "skipped"
 
@@ -73,10 +76,12 @@ class Dispatcher:
         reason = guards.check(self.registry, proposal.capability, proposal.text)
 
         if reason is None:
+            record(SEND_AUTHORIZED, "agent", proposal.text, None)
             if self.adapter.send(inbound.thread_ref, proposal.text):
                 self.dedupe.mark_handled(inbound.message_ref)
                 record(SENT, "agent", proposal.text, None)
                 return Outcome(action=SENT, text=proposal.text)
+            record(SEND_FAILED, "agent", proposal.text, "platform_rejected_send")
             # A platform failure must not silently drop the reply. It falls
             # through to a human on the same path a blocked proposal takes.
             reason = "send_failed"
@@ -105,8 +110,9 @@ class Dispatcher:
         # written even when it differs from what the agent proposed. The audit
         # line names them as the actor, which is the point of asking.
         text = decision.text if decision.text is not None else proposal.text
+        record(APPROVED, "human", text, reason)
         if not self.adapter.send(inbound.thread_ref, text):
-            record(REJECTED, "human", text, "send_failed_after_approval")
+            record(SEND_FAILED, "human", text, "send_failed_after_approval")
             return Outcome(action=REJECTED, reason="send_failed_after_approval")
         record(SENT_AFTER_APPROVAL, "human", text, reason)
         return Outcome(action=SENT_AFTER_APPROVAL, reason=reason, text=text)

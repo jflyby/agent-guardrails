@@ -44,7 +44,7 @@ Drafts stay inside the controlled workflow until they are either pre-approved fo
 | Content | Fixed wording |
 | Text | Exact registered match |
 
-Every decision is recorded before an external action occurs.
+Every external action has a recorded authorization before it occurs, and its delivery outcome is recorded afterward.
 
 Every distinct thing the agent can do is registered by name in `config/capabilities.json`. Each capability has its own state, its own review record, and its own promotion decision. Nothing in this repo promotes more than one capability at a time, on purpose.
 
@@ -84,9 +84,9 @@ The class line is the useful part long term. Naming a failure as a fail-silent p
 
 ## Audit trail
 
-Every decision writes one line before anything leaves: what was proposed, which capability, what state it was in, what happened, why, and who the actor was. Sends by the agent are attributed to the agent. Sends after approval are attributed to the human who approved them.
+Every delivery attempt has two stages in the audit trail. First, the system records who authorized the action before anything leaves. Then it records whether delivery succeeded or failed. Sends by the agent are authorized by the agent's live capability; sends after review are authorized by the human who approved them.
 
-The tests assert that the outbox and the audit log cannot diverge.
+The tests inspect the audit log at the instant delivery begins. They assert that authorization already exists, that a failed audit write prevents the send, and that confirmed sends cannot diverge from the outbox.
 
 ## Tests
 
@@ -99,6 +99,7 @@ The tests assert that the outbox and the audit log cannot diverge.
 | Promoting one capability arms only that one | A single switch quietly going live everywhere |
 | Fixed wording cannot be altered | Approved copy drifting one small edit at a time |
 | Composed prose never sends unattended | Unreviewed text reaching a customer |
+| Authorization exists before delivery starts | An external action with no durable decision record |
 | A dry-run marker can never reach a customer | Test scaffolding leaking into production output |
 | Delivery failure falls back to a human | A reply getting lost when the platform errors |
 | No reviewer answer is not consent | An unattended queue approving itself |
@@ -127,4 +128,4 @@ Python 3.9 or newer. No dependencies, no credentials, no network calls.
 
 This is a pattern with a small reference implementation, meant to be read and adapted rather than installed. It isn't a framework and it doesn't call any model. Bring your own agent and route its proposals through the dispatcher.
 
-To adapt it: replace `MockMessagingAdapter` with your platform, replace `ConsoleApproval` with wherever your reviewers already are, and put the registry's state somewhere that survives a restart. Keep three things intact, because the guarantees rest on them: one chokepoint every outbound message passes through, guards that fail closed, and an audit line written before the send.
+To adapt it: replace `MockMessagingAdapter` with your platform, replace `ConsoleApproval` with wherever your reviewers already are, and put the registry's state somewhere that survives a restart. Keep three things intact, because the guarantees rest on them: one chokepoint every outbound message passes through, guards that fail closed, and authorization recorded before delivery with the outcome recorded afterward.

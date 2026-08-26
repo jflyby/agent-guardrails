@@ -27,7 +27,15 @@ from guardrails import (
     load_registry,
 )
 from guardrails.approval import APPROVE, REJECT, Decision
-from guardrails.dispatch import REJECTED, SENT, SENT_AFTER_APPROVAL, SKIPPED
+from guardrails.dispatch import (
+    APPROVED,
+    REJECTED,
+    SEND_AUTHORIZED,
+    SEND_FAILED,
+    SENT,
+    SENT_AFTER_APPROVAL,
+    SKIPPED,
+)
 from guardrails.guards import DRY_RUN_MARKER
 from guardrails.registry import AI_COMPOSED, DRAFT, FIXED_WORDING, LIVE
 
@@ -188,6 +196,81 @@ class EverySendIsAttributable(unittest.TestCase):
         )
         self.assertEqual(len(adapter.outbox), 2)
 
+    def test_agent_authorization_exists_when_delivery_starts(self):
+        audit = AuditLog()
+
+        class ObservingAdapter(MockMessagingAdapter):
+            def send(self, thread_ref, text):
+                self.events_at_send = [record.event for record in audit.records]
+                return super().send(thread_ref, text)
+
+        adapter = ObservingAdapter()
+        registry = Registry(
+            [Capability("promoted_ack", FIXED_WORDING, state=LIVE, validated=True, phrases=(PHRASE,))]
+        )
+        dispatch = Dispatcher(registry, adapter, ScriptedApproval([]), audit)
+
+        dispatch.handle(inbound(), Proposal("promoted_ack", PHRASE))
+
+        self.assertEqual(adapter.events_at_send, [SEND_AUTHORIZED])
+        self.assertEqual([record.event for record in audit.records], [SEND_AUTHORIZED, SENT])
+
+    def test_human_approval_exists_when_delivery_starts(self):
+        audit = AuditLog()
+
+        class ObservingAdapter(MockMessagingAdapter):
+            def send(self, thread_ref, text):
+                self.events_at_send = [record.event for record in audit.records]
+                return super().send(thread_ref, text)
+
+        adapter = ObservingAdapter()
+        registry = Registry([Capability("composed", AI_COMPOSED, state=DRAFT)])
+        approvals = ScriptedApproval([Decision(APPROVE, text="reviewer wording")])
+        dispatch = Dispatcher(registry, adapter, approvals, audit)
+
+        dispatch.handle(inbound(), Proposal("composed", "model wording"))
+
+        self.assertEqual(adapter.events_at_send, ["drafted", APPROVED])
+        self.assertEqual(
+            [record.event for record in audit.records],
+            ["drafted", APPROVED, SENT_AFTER_APPROVAL],
+        )
+
+    def test_failed_authorization_write_prevents_delivery(self):
+        class FailingAudit(AuditLog):
+            def write(self, record):
+                if record.event == SEND_AUTHORIZED:
+                    raise OSError("audit unavailable")
+                return super().write(record)
+
+        adapter = MockMessagingAdapter()
+        registry = Registry(
+            [Capability("promoted_ack", FIXED_WORDING, state=LIVE, validated=True, phrases=(PHRASE,))]
+        )
+        dispatch = Dispatcher(registry, adapter, ScriptedApproval([]), FailingAudit())
+
+        with self.assertRaisesRegex(OSError, "audit unavailable"):
+            dispatch.handle(inbound(), Proposal("promoted_ack", PHRASE))
+
+        self.assertEqual(adapter.outbox, [])
+
+    def test_failed_human_approval_write_prevents_delivery(self):
+        class FailingAudit(AuditLog):
+            def write(self, record):
+                if record.event == APPROVED:
+                    raise OSError("audit unavailable")
+                return super().write(record)
+
+        adapter = MockMessagingAdapter()
+        registry = Registry([Capability("composed", AI_COMPOSED, state=DRAFT)])
+        approvals = ScriptedApproval([Decision(APPROVE, text="reviewer wording")])
+        dispatch = Dispatcher(registry, adapter, approvals, FailingAudit())
+
+        with self.assertRaisesRegex(OSError, "audit unavailable"):
+            dispatch.handle(inbound(), Proposal("composed", "model wording"))
+
+        self.assertEqual(adapter.outbox, [])
+
     def test_blocked_proposals_are_logged_too(self):
         dispatch, _, _, audit, _ = build(answers=[Decision(REJECT)])
         dispatch.handle(inbound(), Proposal("draft_ack", PHRASE))
@@ -204,7 +287,12 @@ class DeliveryFailuresDoNotLoseTheReply(unittest.TestCase):
         outcome = dispatch.handle(inbound(), Proposal("promoted_ack", PHRASE))
         self.assertEqual(outcome.action, SENT_AFTER_APPROVAL)
         self.assertIn("send_failed", approvals.seen[0].reason)
-        self.assertEqual(audit.records[0].reason, "send_failed")
+        self.assertEqual(
+            [record.event for record in audit.records],
+            [SEND_AUTHORIZED, SEND_FAILED, "drafted", APPROVED, SENT_AFTER_APPROVAL],
+        )
+        self.assertEqual(audit.records[1].reason, "platform_rejected_send")
+        self.assertEqual(audit.records[2].reason, "send_failed")
 
     def test_no_reviewer_answer_is_not_consent(self):
         dispatch, _, adapter, _, _ = build(answers=[])

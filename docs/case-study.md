@@ -53,6 +53,8 @@ The test suite is organized around operational guarantees rather than code cover
 - Delivery failure returns control to a person
 - Promotion requires recorded evidence
 - Demotion is immediate and resets the evidence ladder
+- Authorization exists before delivery begins
+- A failed authorization write prevents delivery
 - Audit records and sent messages cannot diverge
 
 The tests express the operating contract. A future implementation can change internally without weakening those guarantees.
@@ -69,7 +71,7 @@ The transferable pattern is:
 - Keep judgment with a person where outputs remain open-ended
 - Require reviewed evidence before removing approval
 - Enforce important constraints in code at the action boundary
-- Record what happened before the external action occurs
+- Record authorization before the external action and its outcome afterward
 - Make retreat faster than promotion
 - Turn incidents into controls and tests that apply across the system
 
